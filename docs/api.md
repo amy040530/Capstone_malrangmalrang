@@ -1,7 +1,7 @@
 # API 목록 (초안)
 
 - 담당: 정재은
-- 상태: 초안 (12/30 와이어프레임 반영). 방학 2주차에 Swagger(Springdoc)로 옮겨 확정
+- 상태: 초안 (1/2 공고 URL 입력 반영). 방학 2주차에 Swagger(Springdoc)로 옮겨 확정
 - 기본 주소: `/api`
 - 인증: 로그인 후 받은 Access Token을 `Authorization: Bearer {토큰}` 헤더에 넣어 보낸다. 🔒 표시가 있는 API는 로그인이 필요하다.
 - 데이터 형식: JSON, 필드 이름은 camelCase
@@ -27,7 +27,7 @@
 | 탐색 기록 | GET | `/api/explorations/{explorationId}` | 🔒 | 저장한 결과 다시 보기 | 11 직무 탐색 기록 | |
 | 탐색 기록 | GET | `/api/explorations/{explorationId}/jobs/{jobId}` | 🔒 | 저장한 결과의 추천 근거 | 06 추천 근거 | |
 | 탐색 기록 | DELETE | `/api/explorations/{explorationId}` | 🔒 | 탐색 기록 삭제 | 11 직무 탐색 기록 | |
-| 공고 (F3) | POST | `/api/postings/analyze` | 🔒 | 공고 분석 + 일치도 | 07 → 08 | TC-10 ~ 14, TC-16, TC-18 |
+| 공고 (F3) | POST | `/api/postings/analyze` | 🔒 | 공고 분석 + 일치도 (본문 붙여넣기 또는 URL) | 07 → 08 | TC-10 ~ 14, TC-16, TC-18 |
 | 공고 (F3) | PATCH | `/api/postings/{postingId}/save` | 🔒 | 분석 결과 저장 ("이 분석 저장하기") | 08 공고 분석 결과 | |
 | 공고 (F3) | GET | `/api/postings` | 🔒 | 저장한 공고 분석 목록 | 12 공고 분석 기록 | |
 | 공고 (F3) | GET | `/api/postings/{postingId}` | 🔒 | 저장한 공고 분석 다시 보기 | 08 공고 분석 결과 | |
@@ -47,7 +47,10 @@
 | 400 | `INVALID_INPUT` | 요청 값이 형식에 맞지 않음 (예: 비밀번호 8자 미만) | |
 | 400 | `POSTING_EMPTY` | 공고 텍스트가 비었거나 너무 짧음 (LLM 호출 안 함) | TC-12 |
 | 400 | `POSTING_TOO_LONG` | 공고 텍스트가 5,000자 초과 (LLM 호출 안 함) | TC-18 |
+| 400 | `POSTING_URL_INVALID` | http/https가 아닌 주소, 내부 주소 | |
+| 422 | `POSTING_URL_FAILED` | URL에서 공고 본문을 가져오지 못함 → 화면에서 붙여넣기 안내 | |
 | 401 | `UNAUTHORIZED` | 토큰 없음, 만료, 로그아웃된 토큰 | |
+| 401 | `LOGIN_FAILED` | 이메일 또는 비밀번호가 맞지 않음 | |
 | 404 | `NOT_FOUND` | 없는 카드, 직무, 탐색 기록, 공고 | |
 | 409 | `EMAIL_DUPLICATED` | 이미 가입된 이메일 | |
 | 409 | `PROFILE_NOT_READY` | 카드 30장을 다 넘기지 않았는데 결과·저장·공고 분석 요청 | TC-16 |
@@ -209,14 +212,16 @@
 ```jsonc
 // 요청
 {
-  "companyName": "브라이트랩",          // 선택
-  "jobTitle": "서비스 기획자 (신입)",   // 선택
-  "content": "채용공고 텍스트 ..."      // 필수, 5,000자 이하
+  "companyName": "브라이트랩",                          // 선택
+  "jobTitle": "서비스 기획자 (신입)",                   // 선택
+  "url": "https://www.example.com/recruit/12345",      // url과 content 중 하나는 필수
+  "content": "채용공고 텍스트 ..."                      // 5,000자 이하
 }
 // 응답 200
 {
   "postingId": 5,
   "posting": {
+    "sourceUrl": "https://www.example.com/recruit/12345",
     "companyName": "브라이트랩",
     "jobTitle": "서비스 기획자 (신입)",
     "employmentType": "정규직",
@@ -227,7 +232,7 @@
   "message": "피하고 싶은 조건이 적은 공고예요.",
   "tags": [
     { "tagCode": "COMM_TEAM", "tagName": "유관부서 협업", "mentioned": true, "evidence": "유관 부서와 긴밀히 협업하며 일정을 조율합니다", "match": "HIGH", "label": "괜찮다고 한 조건", "bar": 100 },
-    { "tagCode": "COMM_EXT", "tagName": "외부·고객 응대", "mentioned": true, "evidence": "고객 인터뷰 및 VOC 분석", "match": "MEDIUM", "label": "조금 꺼린 조건", "bar": 67 },
+    { "tagCode": "COMM_EXT", "tagName": "외부·고객 응대", "mentioned": true, "evidence": "고객 인터뷰 및 VOC 분석", "match": "HIGH", "label": "괜찮다고 한 조건", "bar": 67 },
     { "tagCode": "PACE_OVERTIME", "tagName": "야근·높은 업무 강도", "mentioned": false, "evidence": null, "match": "UNMENTIONED", "label": "추가 확인 필요", "bar": null }
   ],
   "interviewQuestions": [ "평균적인 야근 빈도는 어느 정도인가요?" ],
@@ -238,15 +243,18 @@
 처리 순서:
 
 1. 프로필이 없으면 `409 PROFILE_NOT_READY` (TC-16)
-2. 비었거나 너무 짧으면 `400 POSTING_EMPTY`, 5,000자를 넘으면 `400 POSTING_TOO_LONG`. **AI를 호출하지 않는다** (TC-12, TC-18)
+2. **`content`가 있으면 `content`로 분석한다.** `content`가 없고 `url`만 있으면 URL에서 본문을 가져온다 (아래 "URL 입력" 참고)
+   - 가져오기에 실패하면 `422 POSTING_URL_FAILED`. 화면은 "이 공고는 주소로 가져올 수 없어요. 공고 본문을 복사해서 붙여넣어 주세요."를 보여주고 붙여넣기 칸을 연다
+3. 비었거나 너무 짧으면 `400 POSTING_EMPTY`, 5,000자를 넘으면 `400 POSTING_TOO_LONG`. **AI를 호출하지 않는다** (TC-12, TC-18)
 3. AI 서비스에 분석 요청. 응답이 없거나 오류면 `503 AI_UNAVAILABLE` (TC-13)
 4. 받은 태그 중 **`tags` 테이블에 없는 코드는 버린다** (TC-14)
 5. 내가 싫어하는데(기피도 0.5 이상) 공고에 없는 태그를 `mentioned: false`로 추가하고, 그 태그의 면접 질문을 `interviewQuestions`에 넣는다
 6. 일치도 계산 후 저장(`saved: false` 상태)하고 반환. 공고에서 찾은 태그가 하나도 없으면 `matchScore`는 `null`
 
+- `sourceUrl`: 사용자가 URL을 넣었으면 그 주소 (응답의 `posting` 안에 포함, 없으면 `null`)
 - `posting`: 회사·직무 이름은 사용자가 입력한 값. 고용 형태·지역·경력은 AI가 공고에 적힌 그대로 뽑은 값이고, 없으면 `null`
 - `tags`의 `evidence`: **AI가 요약한 문장이 아니라 공고 원문에 있는 문장**이다. 화면의 행 설명 칸에 그대로 보여준다
-- `match`·`label`·`message` 규칙은 [추천 계산식](./recommendation.md) 7번
+- `match`: `LOW`(피하고 싶은 조건) / `HIGH`(괜찮다고 한 조건) / `UNMENTIONED`(추가 확인 필요). `match`·`label`·`message` 규칙은 [추천 계산식](./recommendation.md) 7번
 
 **PATCH `/api/postings/{postingId}/save`**: 응답 200 `{ "postingId": 5, "saved": true, "savedAt": "..." }`
 
@@ -263,6 +271,18 @@
 **GET `/api/postings/{postingId}`**: 분석 응답과 같은 형식 + `content`. 저장 당시 결과 그대로 보여준다.
 
 **DELETE `/api/postings/{postingId}`**: 응답 204
+
+### URL 입력 (1/2 팀 결정: 되는 사이트만 가져오고, 실패하면 붙여넣기 안내)
+
+- **범위:** 사용자가 넣은 URL 1건만 그때 한 번 가져온다. 가져온 페이지는 저장하거나 모으지 않고, 뽑은 본문 글자만 분석에 쓴다
+- **가져오기 규칙**
+  - `http`, `https` 주소만 허용. 내부 주소(`localhost`, `127.0.0.1`, `10.*`, `192.168.*` 등)는 `400 POSTING_URL_INVALID`
+  - 응답 시간 10초, 크기 2MB까지. 넘으면 실패 처리
+  - HTML에서 본문 글자만 뽑는다. 뽑은 글자가 너무 짧으면(예: 100자 미만) 실패로 본다 (이미지형 공고, 스크립트로 본문을 불러오는 페이지)
+  - 뽑은 본문이 5,000자를 넘으면 앞 5,000자만 분석하고 화면에 "공고가 길어서 앞부분만 분석했어요"를 보여준다 (제안)
+- **누가 가져올지:** 백엔드(자바, Jsoup) 또는 AI 서비스(파이썬) 중 가영 님과 정한다
+- **일정:** 붙여넣기 분석이 먼저 완성된 뒤 7주차쯤 붙인다
+- **보고서:** "채용공고는 크롤링하지 않고 사용자가 직접 붙여넣은 텍스트만 다룬다" → "채용공고는 사용자가 붙여넣은 텍스트 또는 사용자가 입력한 URL 1건에서 가져온 본문만 다루며, 여러 공고를 모으는 크롤링은 하지 않는다"로 수정
 
 ## 백엔드 → AI 서비스 (내부 API, 가영 님과 합의 필요)
 
@@ -303,4 +323,5 @@
 - [ ] 공고 텍스트 "너무 짧음" 기준 (예: 50자 미만)
 - [ ] 결과 API를 30장 완료 전에도 열어 줄지 (지금은 완료해야만 열림)
 - [ ] AI 내부 API 형식 (가영 님과)
+- [ ] URL 본문 가져오기를 백엔드와 AI 서비스 중 어디서 할지 (가영 님과)
 - [ ] 비밀번호 규칙: 8자 이상 외에 영문·숫자 조합도 요구할지
