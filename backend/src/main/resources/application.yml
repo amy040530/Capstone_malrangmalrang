@@ -1,0 +1,48 @@
+spring:
+  application:
+    name: career-tinder-backend
+  profiles:
+    # 아무 설정 없이 실행하면 local(H2 메모리 DB)로 실행된다.
+    # Supabase(PostgreSQL)로 실행하려면 실행 설정에서 SPRING_PROFILES_ACTIVE=supabase
+    default: local
+  jpa:
+    open-in-view: false
+    hibernate:
+      # 엔티티를 보고 테이블을 자동으로 만들고 고친다. (개발용)
+      ddl-auto: update
+    properties:
+      hibernate:
+        format_sql: true
+    show-sql: false
+
+jwt:
+  # local에서만 쓰는 기본값. supabase로 실행할 때는 JWT_SECRET 환경 변수를 꼭 넣는다 (32자 이상).
+  secret: ${JWT_SECRET:local-only-secret-key-change-me-0123456789abcdef}
+  access-token-validity-seconds: 3600        # 1시간
+  refresh-token-validity-seconds: 1209600    # 14일
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+    operations-sorter: method
+
+---
+spring:
+  config:
+    activate:
+      on-profile: local
+  datasource:
+    url: jdbc:h2:mem:careertinder;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH
+    username: sa
+    password:
+
+---
+spring:
+  config:
+    activate:
+      on-profile: supabase
+  datasource:
+    # 값은 코드에 적지 않고 IntelliJ 실행 설정의 환경 변수로 넣는다.
+    url: ${DB_URL}
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
