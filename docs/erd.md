@@ -1,7 +1,7 @@
 # ERD (초안)
 
 - 담당: 정재은
-- 상태: 초안 (12/30 와이어프레임 반영: 탐색 기록 저장, 공고 분석 저장·공고 정보, 회원 이름)
+- 상태: 초안 (1/2 공고 URL 저장 칸 추가)
 - DB: PostgreSQL / ORM: JPA
 - 계산 방식은 [추천 계산식](./recommendation.md) 참고
 
@@ -60,8 +60,9 @@ erDiagram
     }
 
     card_tags {
-        bigint card_id PK, FK
-        bigint tag_id PK, FK
+        bigint id PK
+        bigint card_id FK "card_id와 tag_id 묶어서 UNIQUE"
+        bigint tag_id FK
         int weight "보통 1, 대가 카드 2"
     }
 
@@ -74,8 +75,9 @@ erDiagram
     }
 
     job_tag_intensities {
-        bigint job_id PK, FK
-        bigint tag_id PK, FK
+        bigint id PK
+        bigint job_id FK "job_id와 tag_id 묶어서 UNIQUE"
+        bigint tag_id FK
         int intensity "0~3, NULL이면 정보 없음"
         varchar source "PUBLIC_DATA, TEAM, AI"
         varchar source_note "근거 출처 URL 또는 메모"
@@ -90,8 +92,9 @@ erDiagram
     }
 
     user_tag_avoidances {
-        bigint user_id PK, FK
-        bigint tag_id PK, FK
+        bigint id PK
+        bigint user_id FK "user_id와 tag_id 묶어서 UNIQUE"
+        bigint tag_id FK
         decimal score "기피도 0~1"
         timestamp updated_at
     }
@@ -105,16 +108,18 @@ erDiagram
     }
 
     exploration_jobs {
-        bigint exploration_id PK, FK
-        int rank PK "1~3"
+        bigint id PK
+        bigint exploration_id FK "exploration_id와 ranking 묶어서 UNIQUE"
+        int ranking "1~3"
         bigint job_id FK
         int fit_score "적합도 0~100"
         varchar reason "한 줄 추천 이유"
     }
 
     exploration_avoidances {
-        bigint exploration_id PK, FK
-        bigint tag_id PK, FK
+        bigint id PK
+        bigint exploration_id FK "exploration_id와 tag_id 묶어서 UNIQUE"
+        bigint tag_id FK
         decimal score "저장 당시 기피도 0~1"
     }
 
@@ -123,6 +128,7 @@ erDiagram
         bigint user_id FK
         varchar company_name "사용자 입력, 선택"
         varchar job_title "사용자 입력, 선택"
+        varchar source_url "사용자가 넣은 공고 URL, 없으면 NULL"
         varchar employment_type "AI 추출, 없으면 NULL"
         varchar location "AI 추출, 없으면 NULL"
         varchar career "AI 추출, 없으면 NULL"
@@ -139,7 +145,7 @@ erDiagram
         bigint tag_id FK
         boolean mentioned "공고에 있음 true, 명시 없음 false"
         text evidence "근거 문장, 명시 없음이면 NULL"
-        varchar match_level "LOW, MEDIUM, HIGH, UNMENTIONED"
+        varchar match_level "LOW, HIGH, UNMENTIONED"
     }
 ```
 
@@ -165,16 +171,18 @@ erDiagram
 | `explorations` | 저장한 직무 탐색 기록 | **"이 직무 저장하기" 버튼을 누를 때만** 1줄 생김. 저장 화면의 "직무 탐색 기록" 목록 |
 | `exploration_jobs` | 저장 당시의 TOP 3 | 순위, 직무, 적합도, 추천 이유를 그대로 복사해 둠 |
 | `exploration_avoidances` | 저장 당시의 기피도 | 나중에 스와이프를 다시 해도, 예전 탐색 결과의 추천 근거를 그때 기준으로 다시 볼 수 있게 함 |
-| `posting_analyses` | 공고 분석 기록 | 분석할 때마다 1줄 생기고, **"이 분석 저장하기"를 누르면 `is_saved = true`**. 저장 화면의 "공고 분석 내역"은 저장한 것만 보여줌 |
+| `posting_analyses` | 공고 분석 기록 | 분석할 때마다 1줄 생기고, **"이 분석 저장하기"를 누르면 `is_saved = true`**. URL로 분석했으면 `source_url`에 주소를 남긴다. 저장 화면의 "공고 분석 내역"은 저장한 것만 보여줌 |
 | `posting_analysis_tags` | 공고 분석 결과의 태그별 행 | 공고에서 찾은 태그(`mentioned = true`, 근거 문장 있음) + 내가 싫어하는데 공고에 없는 태그(`mentioned = false`)를 함께 저장. 저장한 분석을 나중에 열어도 그때 결과 그대로 보임 |
 
 ## 설계 메모
 
+- **연결 테이블의 기본키:** 두 칸을 묶은 복합키 대신 `id`를 기본키로 두고, 두 칸 묶음에 UNIQUE를 걸었다. JPA 코드가 단순해지고 하는 일은 같다.
+- **`ranking`:** `rank`는 일부 DB에서 예약어와 겹칠 수 있어서 `ranking`으로 썼다.
 - **현재 프로필과 저장 기록을 나눈 이유:** `user_tag_avoidances`는 지금 내 상태(스와이프를 다시 하면 바뀜)이고, `explorations` 쪽은 저장한 순간의 사진이다. 그래서 탐색 기록을 열면 그때의 TOP 3와 추천 근거가 그대로 나온다.
 - **스와이프 다시 하기:** 해당 사용자의 `swipes`와 `user_tag_avoidances`만 지운다. 저장한 탐색 기록은 남는다.
 - **저장하지 않은 공고 분석:** 일단 저장해 두고 목록에서만 숨긴다(`is_saved = false`). 오래된 미저장 기록을 지울지는 나중에 정한다.
 - **로그인 토큰:** 리프레시 토큰, 로그아웃 토큰 블랙리스트 저장 방식은 구현하면서 정한다 (DB 테이블 또는 Redis).
-- **enum 값:** `direction`(LEFT, RIGHT), `source`(PUBLIC_DATA, TEAM, AI), `category`(WORK, COMM, PACE, ENV), `match_level`(LOW, MEDIUM, HIGH, UNMENTIONED)은 DB에는 문자열로, 자바에서는 enum으로 다룬다.
+- **enum 값:** `direction`(LEFT, RIGHT), `source`(PUBLIC_DATA, TEAM, AI), `category`(WORK, COMM, PACE, ENV), `match_level`(LOW, HIGH, UNMENTIONED)은 DB에는 문자열로, 자바에서는 enum으로 다룬다.
 
 ## 정해야 할 것
 
